@@ -1,3 +1,5 @@
+> **Note:** This project is no longer actively developed. The code and releases stay available.
+
 # sessionjam
 
 A page is fast on its own, but sometimes it takes seconds. Often the reason is the PHP session: only one request at a time can use it. While one tab waits for a slow export, every other click of the same user waits too.
