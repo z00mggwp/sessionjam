@@ -10,7 +10,7 @@
 
 if (!class_exists('SessionJam', false)) {
 
-    final class SessionJam extends SessionHandler
+    final class SessionJam extends SessionHandler implements SessionUpdateTimestampHandlerInterface
     {
         const VERSION = '0.1.0';
         const MAX_LOG = 20000000;
@@ -19,6 +19,11 @@ if (!class_exists('SessionJam', false)) {
 
         private $now = null;
         private $used = false;
+        private $path = '';
+        /** What validateId() has read already: [id, data] */
+        private $read = null;
+        /** The handler of PHP that does the work */
+        private $module;
 
         public static function log()
         {
@@ -33,6 +38,7 @@ if (!class_exists('SessionJam', false)) {
                 return;
             }
             $jam = new self();
+            $jam->module = ini_get('session.save_handler');
             // false: PHP closes the session after the shutdown functions, as it does without sessionjam
             session_set_save_handler($jam, false);
             register_shutdown_function(function () use ($jam) {
@@ -46,6 +52,8 @@ if (!class_exists('SessionJam', false)) {
         public function open($path, $name)
         {
             $this->used = true;
+            $this->path = $path;
+            $this->read = null;
             $this->now = ['from' => microtime(true), 'wait' => 0.0, 'got' => null, 'data' => '', 'changed' => false];
             return parent::open($path, $name);
         }
@@ -55,20 +63,57 @@ if (!class_exists('SessionJam', false)) {
         {
             // The lock is taken here
             $start = microtime(true);
-            $data = parent::read($id);
+            $data = $this->read !== null && $this->read[0] === $id ? $this->read[1] : parent::read($id);
+            $this->read = null;
             $end = microtime(true);
             if ($this->now !== null) {
                 if ($this->now['got'] === null) {
-                    $this->now['from'] = $start;
+                    $this->now['from'] = $start - $this->now['wait'];
                     $this->now['got'] = $end;
                 }
-                $this->now['wait'] += $end - $start;
                 $this->now['data'] = $data;
                 // Not the id itself, somebody could use it to log in
                 $this->now['key'] = substr(hash('sha256', 'sessionjam' . $id), 0, 12);
                 $this->now['at'] = self::place(['session_start', 'session_regenerate_id', 'session_reset']);
             }
             return $data;
+        }
+
+        /**
+         * Is there a session with this id? For session.use_strict_mode. If this was missing,
+         * PHP would accept every id that somebody makes up
+         */
+        #[\ReturnTypeWillChange]
+        public function validateId($id)
+        {
+            if ($this->module === 'files') {
+                // session.save_path can be "/path" or "2;0600;/path", with files in /path/a/b/sess_ab...
+                $parts = explode(';', $this->path);
+                $folder = end($parts) !== '' ? end($parts) : sys_get_temp_dir();
+                $depth = count($parts) > 1 ? (int) $parts[0] : 0;
+                if (!preg_match('~^[a-zA-Z0-9,-]+$~D', $id) || strlen($id) <= $depth) {
+                    return false;
+                }
+                for ($i = 0; $i < $depth; $i++) {
+                    $folder .= '/' . $id[$i];
+                }
+                clearstatcache(true, "$folder/sess_$id");
+                return is_file("$folder/sess_$id");
+            }
+            $start = microtime(true);
+            $data = parent::read($id);
+            $this->read = [$id, $data];
+            if ($this->now !== null) {
+                $this->now['wait'] += microtime(true) - $start;
+            }
+            return $data !== '' && $data !== false;
+        }
+
+        /** Called instead of write() when nothing has changed */
+        #[\ReturnTypeWillChange]
+        public function updateTimestamp($id, $data)
+        {
+            return parent::write($id, $data);
         }
 
         #[\ReturnTypeWillChange]
@@ -127,11 +172,15 @@ if (!class_exists('SessionJam', false)) {
 
         private static function write_line(array $line)
         {
+            // Nothing that goes wrong here may reach the error handler of the program
+            set_error_handler(function () {
+                return true;
+            });
             $log = self::log();
-            if (is_link($log) || (@filesize($log) ?: 0) > self::MAX_LOG) {
-                return;
+            if (!is_link($log) && (!is_file($log) || filesize($log) <= self::MAX_LOG)) {
+                file_put_contents($log, json_encode($line, JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR) . "\n", FILE_APPEND | LOCK_EX);
             }
-            @file_put_contents($log, json_encode($line, JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR) . "\n", FILE_APPEND | LOCK_EX);
+            restore_error_handler();
         }
 
         // From here on: the report

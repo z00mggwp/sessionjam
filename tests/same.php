@@ -18,8 +18,14 @@ session_id('first'); session_start(); show('the old one is gone'); session_destr
 session_id($id); session_start(); show('the new one'); echo session_encode(), "\n"; session_unset(); session_write_close();
 echo file_get_contents("$argv[1]/sess_$id") === '' ? "empty\n" : "not empty\n";
 ini_set('session.use_strict_mode', '1'); session_id('invented'); session_start(); echo session_id() === 'invented' ? "took it\n" : "did not take it\n"; session_destroy();
+session_id($id); session_start(); echo session_id() === $id ? "kept the real one\n" : "lost the real one\n"; session_regenerate_id(); echo session_id() === $id ? "same\n" : "another\n"; session_write_close();
 ini_set('session.use_strict_mode', '0');
 session_id('late'); session_start(); $_SESSION['n'] = 1;
 echo session_start() ? "yes\n" : "no\n";
+session_write_close();
+// Files in folders, as Debian and big sites have them
+mkdir("$argv[1]/f"); mkdir("$argv[1]/f/o"); ini_set('session.save_path', "2;0600;$argv[1]"); ini_set('session.use_strict_mode', '1');
+touch("$argv[1]/f/o/sess_folder"); session_id('folder'); session_start(); echo session_id(), "\n"; session_abort();
+ini_set('session.use_strict_mode', '0'); ini_set('session.save_path', $argv[1]); session_id('late'); session_start();
 // A change in a shutdown function has to be saved
 register_shutdown_function(function () { $_SESSION['n'] = 'from the end'; });

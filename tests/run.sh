@@ -14,6 +14,10 @@ diff "$T/without" "$T/with" || fail "the same program does something else"
 cmp "$T/late1" "$T/late2" && grep -q 'from the end' "$T/late2" || fail "the shutdown function"
 rm -f "$T/log"
 
+# It must not disturb a program when it cannot write
+SESSIONJAM_LOG=/proc/nothing/log php -d auto_prepend_file="$PWD/sessionjam.php" tests/same.php "$(mktemp -d)" > "$T/with"
+diff "$T/without" "$T/with" || fail "a log that cannot be written"
+
 # 2. Real requests
 PHP_CLI_SERVER_WORKERS=8 php -d auto_prepend_file="$PWD/sessionjam.php" -d session.save_path="$T/s3" -d error_reporting=-1 -d display_errors=1 \
   -S 127.0.0.1:8765 tests/app/router.php > "$T/server" 2>&1 &
