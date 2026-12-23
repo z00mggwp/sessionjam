@@ -51,7 +51,7 @@ else
     -S 127.0.0.1:8765 -t tests/app > "$T/server" 2>&1 & servers=$!
 fi
 trap 'kill $servers 2> /dev/null || true' EXIT
-for _ in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8765/login.php && break; sleep 0.1; done
+for _ in $(seq 50); do curl -sf -o /dev/null http://127.0.0.1:8765/login.php && break; sleep 0.1; done
 rm -f "$T/log"
 curl -s -c "$T/jar" http://127.0.0.1:8765/login.php > "$T/id"
 get() { curl -s -b "$T/jar" -w ' %{time_total}' "http://127.0.0.1:8765$1" > "$T/$2"; }

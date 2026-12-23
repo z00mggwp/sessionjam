@@ -51,7 +51,8 @@ It puts a thin layer around the session handler that PHP uses already, measures,
 
 ## Limits
 
-- Programs with a session handler of their own cannot be measured. That is Laravel, which has no lock anyway, and Symfony. It tells you which pages those are
+- Programs that set a session handler of their own cannot be measured. It tells you which pages those are
+- Laravel does not use the sessions of PHP, so there is nothing to see
 - `session.auto_start` starts the session before it can look
 - "After the last change" is as exact as it gets. It cannot see which line changes `$_SESSION`
 - Requests that were killed are not in the log
