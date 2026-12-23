@@ -144,7 +144,7 @@ if (!class_exists('SessionJam', false)) {
                 $sessions[$line['key']][] = $line;
             }
             $blame = [];
-            foreach ($sessions as $uses) {
+            foreach ($sessions as $key => $uses) {
                 foreach ($uses as $i => $waiter) {
                     if ($waiter['got'] - $waiter['from'] < self::WAIT) {
                         continue;
@@ -159,7 +159,10 @@ if (!class_exists('SessionJam', false)) {
                             $blame[$who] = ['url' => $holder['url'], 'at' => $holder['at'], 'time' => 0.0, 'waiters' => []];
                         }
                         $blame[$who]['time'] += $time;
-                        $blame[$who]['waiters'][$waiter['url']][] = $time;
+                        // The same page can be in front of it twice
+                        $times = &$blame[$who]['waiters'][$waiter['url']][$key . $i];
+                        $times = ($times ?: 0) + $time;
+                        unset($times);
                     }
                 }
             }

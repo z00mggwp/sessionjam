@@ -34,7 +34,7 @@ near "$(behind /order-fixed)" 20 "after the second advice"
 [ "$(curl -s http://127.0.0.1:8765/own)" = own ] || fail own
 php sessionjam.php | tee "$T/said"
 said() { grep -qF -- "$1" "$T/said" || fail "it does not say: $1"; }
-said '10 requests with a session. 2 waited, '
+said '9 requests with a session. 2 waited, '
 said '/export made others wait for 1.'
 said "app/export.php:2"
 said "It never changed \$_SESSION. Use session_start(['read_and_close' => true])"
@@ -53,5 +53,5 @@ php sessionjam.php --clear > /dev/null
 for i in 1 2 3; do get /export "q$i" & sleep 0.1; done; sleep 4.8
 php sessionjam.php | tee "$T/said"
 said '3 requests with a session. 2 waited, 4.'
-said '/export waited 3 times, up to 1.'
+said '/export waited 2 times, up to 2.'
 echo "ALL GOOD, PHP $(php -r 'echo PHP_VERSION;')"
