@@ -19,9 +19,38 @@ SESSIONJAM_LOG=/proc/nothing/log php -d auto_prepend_file="$PWD/sessionjam.php" 
 diff "$T/without" "$T/with" || fail "a log that cannot be written"
 
 # 2. Real requests
-PHP_CLI_SERVER_WORKERS=8 php -d auto_prepend_file="$PWD/sessionjam.php" -d session.save_path="$T/s3" -d error_reporting=-1 -d display_errors=1 \
-  -S 127.0.0.1:8765 -t tests/app > "$T/server" 2>&1 &
-trap 'kill $! 2> /dev/null || true' EXIT
+if [ -n "${FPM:-}" ]; then
+  # nginx and PHP-FPM, both started here and as this user
+  cat > "$T/fpm.conf" <<C
+[global]
+error_log = $T/server
+daemonize = no
+[www]
+listen = 127.0.0.1:9765
+pm = static
+pm.max_children = 8
+env[SESSIONJAM_LOG] = $T/log
+php_admin_value[auto_prepend_file] = $PWD/sessionjam.php
+php_value[session.save_path] = $T/s3
+C
+  cat > "$T/nginx.conf" <<C
+pid $T/pid; error_log $T/nginx.log; daemon off;
+events {}
+http {
+  access_log off; client_body_temp_path $T/1; proxy_temp_path $T/2; fastcgi_temp_path $T/3; uwsgi_temp_path $T/4; scgi_temp_path $T/5;
+  server {
+    listen 127.0.0.1:8765; root $PWD/tests/app;
+    location ~ ^(.+\.php)(/.*)?\$ { include /etc/nginx/fastcgi_params; fastcgi_param SCRIPT_FILENAME \$document_root\$1; fastcgi_pass 127.0.0.1:9765; }
+  }
+}
+C
+  "$FPM" --fpm-config "$T/fpm.conf" & servers=$!
+  nginx -c "$T/nginx.conf" -e "$T/nginx.log" & servers="$servers $!"
+else
+  PHP_CLI_SERVER_WORKERS=8 php -d auto_prepend_file="$PWD/sessionjam.php" -d session.save_path="$T/s3" -d error_reporting=-1 -d display_errors=1 \
+    -S 127.0.0.1:8765 -t tests/app > "$T/server" 2>&1 & servers=$!
+fi
+trap 'kill $servers 2> /dev/null || true' EXIT
 for _ in $(seq 50); do curl -s -o /dev/null http://127.0.0.1:8765/login.php && break; sleep 0.1; done
 rm -f "$T/log"
 curl -s -c "$T/jar" http://127.0.0.1:8765/login.php > "$T/id"
@@ -58,4 +87,4 @@ for i in 1 2 3; do get /export.php "q$i" & sleep 0.1; done; sleep 4.8
 php sessionjam.php | tee "$T/said"
 said '3 requests with a session. 2 waited, 4.'
 said '/export.php waited 2 times, up to 2.'
-echo "ALL GOOD, PHP $(php -r 'echo PHP_VERSION;')"
+echo "ALL GOOD, ${FPM:-built-in server}, PHP $(php -r 'echo PHP_VERSION;')"

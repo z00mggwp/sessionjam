@@ -12,3 +12,26 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with: { php-version: '${{ matrix.php }}', coverage: none }
       - run: php -l sessionjam.php && bash tests/run.sh
+  fpm:
+    name: nginx and PHP-FPM ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { php: ['7.4', '8.5'] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '${{ matrix.php }}', coverage: none, tools: fpm }
+      - run: which nginx || sudo apt-get install -y nginx-light; FPM=$(command -v php-fpm${{ matrix.php }}) bash tests/run.sh
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, fpm]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          test "$(php sessionjam.php --version)" = "sessionjam ${GITHUB_REF_NAME#v}"
+          sha256sum sessionjam.php > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" sessionjam.php SHA256SUMS --title "$GITHUB_REF_NAME" --notes "See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG.md)."
